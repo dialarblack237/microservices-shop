@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+**/tests
+tests
+*.db
+.env
+docs
+monitoring
+postgres
+docker-compose.yml
+Makefile

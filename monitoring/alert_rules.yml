@@ -1,0 +1,85 @@
+groups:
+  - name: shop-availability
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"gateway|auth|catalog|orders"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Prometheus cannot scrape {{ $labels.job }} ({{ $labels.instance }}) for over 1 minute."
+
+      - alert: CircuitBreakerOpen
+        expr: gateway_circuit_breaker_state == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Gateway circuit breaker open for {{ $labels.upstream }}"
+          description: "The gateway is short-circuiting requests to {{ $labels.upstream }} after repeated failures."
+
+  - name: shop-performance
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
+            / sum by (service) (rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of {{ $labels.service }} responses are 5xx"
+          description: "5xx ratio for {{ $labels.service }} has been above 5% for 5 minutes."
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (service, le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency of {{ $labels.service }} above 1s"
+          description: "95th percentile request latency has exceeded 1 second for 5 minutes."
+
+  - name: shop-gateway
+    rules:
+      - alert: GatewayRateLimitingHigh
+        expr: rate(gateway_rate_limited_total[5m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gateway is rejecting more than 5 requests/s with 429"
+          description: "Sustained rate limiting; possible abusive client or limits set too low."
+
+      - alert: GatewayAuthFailuresSpike
+        expr: rate(gateway_auth_failures_total[5m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spike of rejected tokens at the gateway"
+          description: "More than 10 requests/s without a valid JWT; possible credential stuffing or clock/secret misconfiguration."
+
+  - name: shop-business
+    rules:
+      - alert: OrderCompensationFailed
+        expr: increase(orders_compensations_total{result="failed"}[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Stock release failed during order compensation"
+          description: "Stock may be held for failed or cancelled orders. Check orders logs for 'compensation failed' and reconcile reservations in catalog."
+
+      - alert: OrderFailureRatioHigh
+        expr: |
+          sum(rate(orders_created_total{result!~"confirmed|cancelled"}[10m]))
+            / sum(rate(orders_created_total{result!="cancelled"}[10m])) > 0.3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 30% of order attempts fail"
+          description: "High failure ratio on order creation (insufficient stock or catalog problems)."
